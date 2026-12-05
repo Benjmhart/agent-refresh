@@ -1,0 +1,25 @@
+name: ci
+# Each push or PR: the unit tests, under a minute; a docs-only change runs nothing. Every job has a 5-minute budget.
+# agent-refresh imports agent-upgrade as a library: checked out beside it, where the import finds it.
+on:
+  push:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+jobs:
+  test:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: benjmhart/agent-upgrade
+          path: agent-upgrade
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: python3 test_*.py
+        env:
+          AGENT_UPGRADE_PATH: ${{ github.workspace }}/agent-upgrade
