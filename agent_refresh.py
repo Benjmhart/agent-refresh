@@ -85,6 +85,7 @@ def ready_path(lines):
                 r = re.findall(r"^\W*CONTEXT-READY:\s*(.+?)\s*$", t, re.M)
                 if r:
                     path = r[-1].strip("`*\"' ")
+                    path = re.split(r"\s+[(—–-]", path)[0].strip("`*\"' ")  # drop a trailing note
     return path
 
 

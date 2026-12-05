@@ -44,6 +44,8 @@ class Ready(unittest.TestCase):
 
     def test_not_mid_line(self):
         self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant", "I will say CONTEXT-READY: x later")]), "")
+        self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant",
+            "CONTEXT-READY: /p/HANDOFF.md (on branch docs/handoff, PR #65)")]), "/p/HANDOFF.md")
 
 
 class Machine(unittest.TestCase):
