@@ -24,6 +24,9 @@ alone (reported in the log) and asked again after 1, 2, 4, then 8 hours.
     python3 agent_refresh.py setup systemd      # writes ~/.config/systemd/user/agent-refresh.{service,timer}
     systemctl --user daemon-reload && systemctl --user enable --now agent-refresh.timer
 
+From a script, `agent_refresh.setup_systemd(write=False)` returns `{path: content}` without writing, to rerun setup
+only when a file differs.
+
 Context left comes from the status line's record (`~/.local/state/claude-ctx/<session id>`, when a status line writes
 one), else the transcript's last token usage over `AGENT_REFRESH_WINDOW` (default 200000).
 

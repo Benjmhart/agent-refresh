@@ -93,5 +93,18 @@ class Texts(unittest.TestCase):
                          "Continue from your handoff: HANDOFF.md. Read it first, then carry on with the next step.")
 
 
+
+class Setup(unittest.TestCase):
+    def test_write_false_writes_nothing(self):
+        d = tempfile.mkdtemp()
+        os.environ["XDG_CONFIG_HOME"] = d
+        try:
+            f = r.setup_systemd(write=False)
+        finally:
+            del os.environ["XDG_CONFIG_HOME"]
+        self.assertEqual(sorted(os.path.basename(p) for p in f), ["agent-refresh.service", "agent-refresh.timer"])
+        self.assertFalse(os.path.exists(os.path.join(d, "systemd")))
+        self.assertIn(" once\n", f[os.path.join(d, "systemd/user/agent-refresh.service")])
+
 if __name__ == "__main__":
     unittest.main()

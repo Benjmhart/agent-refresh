@@ -191,22 +191,26 @@ def handoff_exists(pid, path):
     return os.path.exists(os.path.join(au.cwd(pid), os.path.expanduser(path)))
 
 
-def setup_systemd():
+def setup_systemd(write=True):
+    """The user timer and service, {path: content}; written unless write=False (bootstrap compares, reruns on a change)."""
     d = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "systemd/user")
     env = {k: os.environ[k] for k in ("PATH", "AGENT_REFRESH_THRESHOLD", "AGENT_REFRESH_STATE", "AGENT_REFRESH_WINDOW",
                                       "AGENT_UPGRADE_PATH", "HERDR_SOCKET_PATH") if os.environ.get(k)}
     files = {
-        "agent-refresh.service": "[Unit]\nDescription=agent-refresh: clear and resume agents low on context\n\n"
+        os.path.join(d, "agent-refresh.service"): "[Unit]\nDescription=agent-refresh: clear and resume agents low on context\n\n"
         "[Service]\nType=oneshot\n" + "".join(f"Environment={k}={shlex.quote(v)}\n" for k, v in env.items())
         + f"ExecStart={sys.executable} {os.path.abspath(__file__)} once\n",
-        "agent-refresh.timer": "[Unit]\nDescription=agent-refresh every 10 minutes\n\n[Timer]\nOnBootSec=3min\n"
+        os.path.join(d, "agent-refresh.timer"): "[Unit]\nDescription=agent-refresh every 10 minutes\n\n[Timer]\nOnBootSec=3min\n"
         "OnCalendar=*:5/10\n\n[Install]\nWantedBy=timers.target\n",   # :05, :15..: between agent-upgrade's passes
     }
+    if not write:
+        return files
     os.makedirs(d, exist_ok=True)
-    for name, c in files.items():
-        open(os.path.join(d, name), "w").write(c)
-        print(f"wrote {os.path.join(d, name)}")
+    for path, c in files.items():
+        open(path, "w").write(c)
+        print(f"wrote {path}")
     print("enable with: systemctl --user daemon-reload && systemctl --user enable --now agent-refresh.timer")
+    return files
 
 
 def prepare():
