@@ -3,6 +3,10 @@
 A coding agent low on context saves a handoff, gets a fresh context, and carries on from that handoff, without its
 work being interrupted.
 
+![Demo: an agent at 34% saves its handoff, replies CONTEXT-READY, is cleared and carries on from the handoff](docs/demo.gif)
+
+(Made-up agents in a throwaway herdr; the two passes, 10 minutes apart, run by hand.)
+
 Every 10 minutes a pass looks at each Claude Code session running in a herdr (or tmux) pane. One with less context left
 than the threshold (60% by default) is asked, once it is idle with an empty input box:
 
