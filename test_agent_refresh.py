@@ -106,5 +106,14 @@ class Setup(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(d, "systemd")))
         self.assertIn(" once\n", f[os.path.join(d, "systemd/user/agent-refresh.service")])
 
+
+class Loops(unittest.TestCase):
+    def test_interval_loop_is_kept_by_clear(self):
+        self.assertTrue(r.scheduled("/loop 30m check CI"))
+        self.assertTrue(r.scheduled("/loop 5m /babysit-prs"))
+        self.assertFalse(r.scheduled("/loop check CI"))
+        self.assertFalse(r.scheduled("/loop /babysit-prs"))
+        self.assertFalse(r.scheduled("/loop"))
+
 if __name__ == "__main__":
     unittest.main()

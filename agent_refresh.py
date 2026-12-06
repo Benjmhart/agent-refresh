@@ -3,7 +3,7 @@
 Each pass looks at every Claude Code session in a herdr (or tmux) pane. One below the threshold (default 60% context
 left) is asked, when idle with an empty box, to update its handoff and reply CONTEXT-READY: <path>. A later pass that
 finds that reply, the agent idle, types /clear, checks it took (a new session id), then submits "Continue from your
-handoff: <path>" and brings back its /loop if it had one. Nothing is ever interrupted, killed or typed over a draft;
+handoff: <path>" and retypes a self-paced /loop (an interval /loop is a cron job /clear keeps). Nothing is ever interrupted, killed or typed over a draft;
 an agent that does not answer within a few idle passes is left alone and asked again after 1, 2, 4, 8 hours.
 
   agent_refresh.py once [--dry-run]   one pass (one at a time, by flock)
@@ -170,20 +170,27 @@ def loop_line(pid, sid):
     return line or au.record(pid).get("loop") or ""
 
 
+def scheduled(loop):
+    """A /loop with an interval ("/loop 30m ...") is a session cron job, which /clear keeps: typing it again would run
+    it twice (live test 2026-12-06: CronList showed 2 jobs). A self-paced one (no interval) is retyped."""
+    return bool(re.fullmatch(r"\d+[smhd]", (loop.split() + ["", ""])[1]))
+
+
 def refresh(pane, pid, sid, path):
     loop = loop_line(pid, sid)
     ok, why = clear(pane, pid, sid)
     if not ok:
         return False, why
     new = au.sess(pid, "sessionId")
-    if loop:   # agent-upgrade's relaunch() types it once the agent is idle again (this pass or a later one)
+    note = f"its loop keeps running: {loop}" if loop and scheduled(loop) else f"its loop comes back: {loop}" if loop else ""
+    if loop and not scheduled(loop):   # agent-upgrade's relaunch() types it once the agent is idle again
         open(os.path.join(au.CR_STATE, "relaunch-" + new), "w").write(loop + "\n")
     for _ in range(10):
         if au.status(pane) in ("idle", "done") and not au.box(pane):
             break
         time.sleep(1)
     ok, why = au.say(pane, CONTINUE % path)
-    return (True, loop) if ok else (False, f"cleared, but the continue prompt did not go in ({why}); type it: " +
+    return (True, note) if ok else (False, f"cleared, but the continue prompt did not go in ({why}); type it: " +
                                     CONTINUE % path)
 
 
@@ -284,7 +291,7 @@ def once(dry):
                 print(f"fail {pane}: {r}")
                 failed += 1
                 continue   # stays asked: retried next pass
-            print(f"refreshed {pane}: cleared, continuing from {path}" + (f"; its loop comes back: {r}" if r else ""))
+            print(f"refreshed {pane}: cleared, continuing from {path}" + (f"; {r}" if r else ""))
         elif act == "give-up":
             print(f"left alone {pane}: asked at {time.strftime('%H:%M', time.localtime(st['at']))}, no CONTEXT-READY "
                   f"in {GIVE_UP} idle passes; {held(new, now)}")

@@ -3,7 +3,8 @@
 # a HANDOFF.md in its folder ($AR_LIVE_DIR, default ~/.cache/ar-live); AGENT_REFRESH_THRESHOLD=99 so it qualifies at
 # once; passes see only that folder's processes (AGENT_UPGRADE_ONLY_CWD). Checks: a busy agent is not asked; an idle
 # one is asked; it answers CONTEXT-READY; the next pass types /clear (new session id) and the continue prompt; the
-# agent resumes from the handoff. Prints PASS/FAIL per check, exits 1 on any FAIL. About 2-4 minutes.
+# agent resumes from the handoff; with AR_LIVE_LOOP=1 the agent runs under /loop 30m and its loop must come back after
+# /clear. Prints PASS/FAIL per check, exits 1 on any FAIL. About 2-4 minutes.
 # Never `pkill -f`: processes are found by their cwd.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -12,6 +13,7 @@ D=${AR_LIVE_DIR:-$HOME/.cache/ar-live}
 C=$D/c1
 CL=$HOME/.local/bin/claude
 FAILS=0
+LOOP=${AR_LIVE_LOOP:+/loop 30m }
 mkdir -p "$C"; rm -rf "$D/state" "$D/austate" "$C"/*
 [[ -d $D/.git ]] || git -C "$D" init -q
 cat >"$C/HANDOFF.md" <<'EOF'
@@ -53,7 +55,7 @@ if ! trusted; then
 fi
 
 P=$(newpane "$C"); sleep 1
-herdr pane send-text "$P" "$CL --allowedTools Bash --permission-mode acceptEdits --model haiku 'Test, follow exactly. Run python3 -c \"import time; time.sleep(25)\" with the Bash tool (not in the background), then reply only: ok. Later prompts from [agent-refresh]: append a line saying \"checkpoint\" to HANDOFF.md in this folder, do not commit, and reply with the CONTEXT-READY line asked for, naming HANDOFF.md.'"
+herdr pane send-text "$P" "$CL --allowedTools Bash --permission-mode acceptEdits --model haiku '${LOOP}Test, follow exactly. Run python3 -c \"import time; time.sleep(25)\" with the Bash tool (not in the background), then reply only: ok. Later prompts from [agent-refresh]: append a line saying \"checkpoint\" to HANDOFF.md in this folder, do not commit, and reply with the CONTEXT-READY line asked for, naming HANDOFF.md.'"
 herdr pane send-keys "$P" enter
 has_sid() { [[ -n $(sid) ]]; }
 waitfor 60 "agent up" has_sid
@@ -74,5 +76,13 @@ check "/clear took (new session id)" test -n "$S2" -a "$S2" != "$S1"
 check "continue prompt submitted" said "Continue from your handoff: "
 waitfor 120 "resumed" replied "resumed from handoff"
 check "agent resumed from its handoff" replied "resumed from handoff"
+if [[ -n $LOOP ]]; then
+  pass_   # an interval /loop is a cron job /clear keeps: nothing is retyped
+  check "its /loop was not typed again" bash -c "! grep -q 'relaunched' <<<\"\$0\"" "$OUT"
+  waitfor 60 "idle" idle
+  ar "a.say('$P', 'Use the CronList tool, then reply only: JOBS=<how many jobs it lists>')"
+  waitfor 90 "JOBS reply" replied "jobs="
+  check "exactly one loop job after the refresh" replied "jobs=1"
+fi
 echo "$FAILS failed"
 exit $((FAILS > 0))

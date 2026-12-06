@@ -10,8 +10,9 @@ than the threshold (60% by default) is asked, once it is idle with an empty inpu
 > task file, or HANDOFF.md: ...), commit it per your repo's rules, then reply exactly CONTEXT-READY: <path to the handoff>
 
 A later pass that finds that reply, the agent idle again, types `/clear` (and checks the session got a new id), then
-submits "Continue from your handoff: <path>. Read it first, then carry on with the next step." A `/loop` the session
-ran comes back once it is idle again.
+submits "Continue from your handoff: <path>. Read it first, then carry on with the next step." An interval `/loop`
+(`/loop 30m ...`) keeps running: it is a session cron job, which `/clear` keeps. A self-paced `/loop` (no interval)
+is typed again once the agent is idle.
 
 It never interrupts a turn, kills anything, or types over a draft; a session showing a question, Claude's agent view,
 or being wound down by agent-upgrade is left until next pass. One that does not answer within 3 idle passes is left
