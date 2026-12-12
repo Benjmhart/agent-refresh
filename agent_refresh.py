@@ -45,9 +45,9 @@ CONTINUE = "Continue from your handoff: %s. Read it first, then carry on with th
 
 
 def context_left(sid, now=None):
-    """Percent of the context window left, or None. The status line's record (~/.local/state/claude-ctx/<sid>, as
-    claude-usage and the context-handoff hook read it) when there is one: it knows the model's real window. Else the
-    transcript's last main-thread usage over AGENT_REFRESH_WINDOW."""
+    """Percent of the context window left, or None. The status line's record (~/.local/state/claude-ctx/<sid>: one
+    number, the percent left; README shows a status line that writes it) when there is one: it knows the model's real
+    window. Else the transcript's last main-thread usage over AGENT_REFRESH_WINDOW."""
     try:
         return float(open(os.path.join(CTX, sid)).read().strip())
     except (OSError, ValueError):
@@ -179,7 +179,7 @@ def loop_line(pid, sid):
 
 def scheduled(loop):
     """A /loop with an interval ("/loop 30m ...") is a session cron job, which /clear keeps: typing it again would run
-    it twice (live test 2026-12-06: CronList showed 2 jobs). A self-paced one (no interval) is retyped."""
+    it twice (CronList showed 2 jobs). A self-paced one (no interval) is retyped."""
     return bool(re.fullmatch(r"\d+[smhd]", (loop.split() + ["", ""])[1]))
 
 
@@ -206,7 +206,7 @@ def handoff_exists(pid, path):
 
 
 def setup_systemd(write=True):
-    """The user timer and service, {path: content}; written unless write=False (bootstrap compares, reruns on a change)."""
+    """The user timer and service, {path: content}; written unless write=False (to compare first and rerun setup only on a change)."""
     d = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "systemd/user")
     env = {k: os.environ[k] for k in ("PATH", "AGENT_REFRESH_THRESHOLD", "AGENT_REFRESH_STATE", "AGENT_REFRESH_WINDOW",
                                       "AGENT_REFRESH_ASK", "AGENT_UPGRADE_PATH", "HERDR_SOCKET_PATH") if os.environ.get(k)}

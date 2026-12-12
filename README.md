@@ -10,8 +10,11 @@ work being interrupted.
 Every 10 minutes a pass looks at each Claude Code session running in a herdr (or tmux) pane. One with less context left
 than the threshold (60% by default) is asked, once it is idle with an empty input box:
 
-> [agent-refresh] Your context is at N% left. Start nothing new: update your handoff now (the HANDOFF section of your
-> task file, or HANDOFF.md: ...), commit it per your repo's rules, then reply exactly CONTEXT-READY: <path to the handoff>
+> [agent-refresh] Your context is at N% left. Start nothing new: write a short handoff of where you are (a HANDOFF.md,
+> or your project's usual place: ...), then reply exactly CONTEXT-READY: <path to the handoff>
+
+`AGENT_REFRESH_ASK` replaces that text (after the `[agent-refresh]` tag): `{left}` in it becomes the percent left, and
+it must still ask for the `CONTEXT-READY: <path>` reply.
 
 A later pass that finds that reply, the agent idle again, types `/clear` (and checks the session got a new id), then
 submits "Continue from your handoff: <path>. Read it first, then carry on with the next step." An interval `/loop`
@@ -32,32 +35,40 @@ alone (reported in the log) and asked again after 1, 2, 4, then 8 hours.
 From a script, `agent_refresh.setup_systemd(write=False)` returns `{path: content}` without writing, to rerun setup
 only when a file differs.
 
-Context left comes from the status line's record (`~/.local/state/claude-ctx/<session id>`, when a status line writes
-one), else the transcript's last token usage over `AGENT_REFRESH_WINDOW` (default 200000).
+Context left comes from the status line's record when there is one: `~/.local/state/claude-ctx/<session id>`, a file
+holding one number, the percent of context left. Else it is the transcript's last token usage over
+`AGENT_REFRESH_WINDOW` (default 200000); with a 1M-context model set `AGENT_REFRESH_WINDOW=1000000`, or every session
+looks nearly full. A status line command that writes the record (Claude Code pipes it JSON with `session_id` and
+`context_window.remaining_percentage`), in `~/.claude/statusline.py`:
+
+```python
+import json, os, sys
+d = json.load(sys.stdin)
+left = (d.get("context_window") or {}).get("remaining_percentage")
+if left is not None:
+    p = os.path.expanduser("~/.local/state/claude-ctx")
+    os.makedirs(p, exist_ok=True)
+    open(os.path.join(p, d["session_id"]), "w").write(f"{left}\n")
+    print(f"{left:.0f}% context left")
+```
+
+and in `~/.claude/settings.json`: `"statusLine": {"type": "command", "command": "python3 ~/.claude/statusline.py"}`.
 
 Settings: `AGENT_REFRESH_THRESHOLD` (percent left, default 60), `AGENT_REFRESH_STATE` (default
-`~/.local/state/agent-refresh`), `AGENT_REFRESH_WINDOW`, `AGENT_UPGRADE_PATH`.
+`~/.local/state/agent-refresh`), `AGENT_REFRESH_WINDOW`, `AGENT_REFRESH_ASK`, `AGENT_UPGRADE_PATH`.
 
 ## Needs
 
-[agent-upgrade](https://github.com/benjmhart/agent-upgrade), used as a library (pane discovery, idle and draft checks,
+[agent-upgrade](https://github.com/Benjmhart/agent-upgrade), used as a library (pane discovery, idle and draft checks,
 typing, loop memory): found at `AGENT_UPGRADE_PATH`, else `~/.local/share/agent-upgrade`, else a sibling checkout
 `../agent-upgrade`. Python 3 standard library, Linux (`/proc`).
 
 ## Tests
 
     python3 test_agent_refresh.py   # unit: context, the state machine, prompt texts
-    bash tests/live.sh              # a real refresh of a Haiku agent in herdr-sandbox, 2-4 minutes
+    bash tests/live.sh              # a real refresh of a Haiku agent in a throwaway herdr server, 2-4 minutes
 
 MIT licensed.
 
-## More tools
-
-- [herdr-queues](https://github.com/Benjmhart/herdr-queues): the sidebar and popup that sort every agent into what needs you now
-- [herdr-inandout](https://github.com/Benjmhart/herdr-inandout): back and forward through the herdr workspaces you visited, like a browser
-- [herdr-machine-icons](https://github.com/Benjmhart/herdr-machine-icons): one icon per pane for the machine it runs on
-- [agent-upgrade](https://github.com/Benjmhart/agent-upgrade): restarts your Claude Code agents onto a new version without losing work
-- [agent-decide](https://github.com/Benjmhart/agent-decide): every question your agents are waiting on, on every machine, answered from one screen
-- [agent-next](https://github.com/Benjmhart/agent-next): what every agent means to do next, on one screen: start a job, message it or ask it
-- [point-here](https://github.com/Benjmhart/point-here): Claude in Chrome points at what you must click, instead of describing it
-- [browser-steering](https://github.com/Benjmhart/browser-steering): your agent drives a browser faster, more accurately and on far fewer tokens
+Related: [agent-upgrade](https://github.com/Benjmhart/agent-upgrade), [herdr-queues](https://github.com/Benjmhart/herdr-queues),
+[agent-decide](https://github.com/Benjmhart/agent-decide), [agent-next](https://github.com/Benjmhart/agent-next).

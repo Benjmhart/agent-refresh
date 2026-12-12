@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/live.sh: one real refresh, end to end, in a throwaway herdr (herdr-sandbox). A Haiku agent with a tiny task and
+# tests/live.sh: one real refresh, end to end, in a throwaway herdr server. A Haiku agent with a tiny task and
 # a HANDOFF.md in its folder ($AR_LIVE_DIR, default ~/.cache/ar-live); AGENT_REFRESH_THRESHOLD=99 so it qualifies at
 # once; passes see only that folder's processes (AGENT_UPGRADE_ONLY_CWD). Checks: a busy agent is not asked; an idle
 # one is asked; it answers CONTEXT-READY; the next pass types /clear (new session id) and the continue prompt; the
