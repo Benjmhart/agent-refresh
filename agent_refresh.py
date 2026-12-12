@@ -12,7 +12,9 @@ an agent that does not answer within a few idle passes is left alone and asked a
 
 Environment: AGENT_REFRESH_THRESHOLD (percent left, default 60), AGENT_REFRESH_STATE (default
 ~/.local/state/agent-refresh), AGENT_REFRESH_WINDOW (context window in tokens when no status-line record exists,
-default 200000), AGENT_UPGRADE_PATH (agent-upgrade's checkout, used as a library). Standard library only; Linux.
+default 200000), AGENT_REFRESH_ASK (the ask's text; {left} becomes the percent left; it must ask for the
+CONTEXT-READY: <path> reply), AGENT_UPGRADE_PATH (agent-upgrade's checkout, used as a library). Standard library
+only; Linux.
 """
 import glob, json, os, re, shlex, sys, time
 
@@ -22,7 +24,11 @@ for d in (os.environ.get("AGENT_UPGRADE_PATH"), os.path.expanduser("~/.local/sha
     if d and os.path.exists(os.path.join(d, "agent_upgrade.py")):
         sys.path.insert(0, d)
         break
-import agent_upgrade as au   # discovery, status, screen reading, typing, loop memory
+try:
+    import agent_upgrade as au   # discovery, status, screen reading, typing, loop memory
+except ImportError:
+    sys.exit("agent-refresh needs agent-upgrade (https://github.com/Benjmhart/agent-upgrade): clone it beside this "
+             "checkout or into ~/.local/share/agent-upgrade, or set $AGENT_UPGRADE_PATH to its folder")
 
 THRESHOLD = float(os.environ.get("AGENT_REFRESH_THRESHOLD") or 60)
 WINDOW = int(os.environ.get("AGENT_REFRESH_WINDOW") or 200000)
@@ -31,9 +37,10 @@ STATE = os.environ.get("AGENT_REFRESH_STATE") or os.path.join(
 CTX = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "claude-ctx")
 GIVE_UP = 3   # idle passes after the ask with no CONTEXT-READY: left alone, then backed off
 TAG = "[agent-refresh]"
-ASK = (TAG + " Your context is at %d%% left. Start nothing new: update your handoff now (the HANDOFF section of your "
-       "task file, or HANDOFF.md: where the work stands, what waits on whom, next steps, lessons), commit it per your "
-       "repo's rules, then reply exactly CONTEXT-READY: <path to the handoff>")
+ASK = TAG + " " + (os.environ.get("AGENT_REFRESH_ASK") or
+                   "Your context is at {left}% left. Start nothing new: write a short handoff of where you are (a "
+                   "HANDOFF.md, or your project's usual place: where the work stands, next steps), then reply exactly "
+                   "CONTEXT-READY: <path to the handoff>")
 CONTINUE = "Continue from your handoff: %s. Read it first, then carry on with the next step."
 
 
@@ -202,7 +209,7 @@ def setup_systemd(write=True):
     """The user timer and service, {path: content}; written unless write=False (bootstrap compares, reruns on a change)."""
     d = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "systemd/user")
     env = {k: os.environ[k] for k in ("PATH", "AGENT_REFRESH_THRESHOLD", "AGENT_REFRESH_STATE", "AGENT_REFRESH_WINDOW",
-                                      "AGENT_UPGRADE_PATH", "HERDR_SOCKET_PATH") if os.environ.get(k)}
+                                      "AGENT_REFRESH_ASK", "AGENT_UPGRADE_PATH", "HERDR_SOCKET_PATH") if os.environ.get(k)}
     files = {
         os.path.join(d, "agent-refresh.service"): "[Unit]\nDescription=agent-refresh: clear and resume agents low on context\n\n"
         "[Service]\nType=oneshot\n" + "".join(f"Environment={k}={shlex.quote(v)}\n" for k, v in env.items())
@@ -279,7 +286,7 @@ def once(dry):
             print(f"{pane}: {lt} left, {st.get('stage') or 'not asked'}" + (f", would {act}" if act else f" ({why or 'waiting'})"))
             continue
         if act == "ask":
-            ok, r = au.say(pane, ASK % new["left"])
+            ok, r = au.say(pane, ASK.replace("{left}", str(new["left"])))
             if not ok:
                 print(f"fail {pane}: could not ask ({r})")
                 failed += 1

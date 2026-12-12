@@ -1,6 +1,6 @@
 """Stdlib tests: context computation, the state machine, prompt texts, the CONTEXT-READY reply. python3 test_agent_refresh.py
 Needs agent-upgrade (AGENT_UPGRADE_PATH, ~/.local/share/agent-upgrade or a sibling checkout): CI checks it out."""
-import json, os, tempfile, time, unittest
+import json, os, shutil, subprocess, sys, tempfile, time, unittest
 
 os.environ["AGENT_REFRESH_THRESHOLD"] = "60"
 os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
@@ -32,7 +32,7 @@ class Context(unittest.TestCase):
 
 
 class Ready(unittest.TestCase):
-    ask = r.ASK % 55
+    ask = r.ASK.replace("{left}", "55")
 
     def test_after_the_ask(self):
         self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant", "Done.\nCONTEXT-READY: `HANDOFF.md`")]),
@@ -86,12 +86,24 @@ class Machine(unittest.TestCase):
 
 class Texts(unittest.TestCase):
     def test_prompts(self):
-        a = r.ASK % 57
+        a = r.ASK.replace("{left}", "57")
         self.assertTrue(a.startswith("[agent-refresh] Your context is at 57% left. Start nothing new"))
         self.assertTrue(a.endswith("then reply exactly CONTEXT-READY: <path to the handoff>"))
         self.assertEqual(r.CONTINUE % "HANDOFF.md",
                          "Continue from your handoff: HANDOFF.md. Read it first, then carry on with the next step.")
 
+
+    def test_ask_override_and_missing_agent_upgrade(self):
+        d = tempfile.mkdtemp()
+        shutil.copy(r.__file__, d)   # alone in a folder: no sibling agent-upgrade
+        env = dict(os.environ, HOME=d, AGENT_UPGRADE_PATH="", AGENT_REFRESH_ASK="Save at {left}%; CONTEXT-READY: <path>")
+        p = subprocess.run([sys.executable, os.path.join(d, "agent_refresh.py")], env=env, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("AGENT_UPGRADE_PATH", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        p = subprocess.run([sys.executable, "-c", "import agent_refresh as r; print(r.ASK)"], env=dict(os.environ, AGENT_REFRESH_ASK=env["AGENT_REFRESH_ASK"]),
+                           cwd=os.path.dirname(os.path.abspath(r.__file__)), capture_output=True, text=True)
+        self.assertEqual(p.stdout.strip(), "[agent-refresh] Save at {left}%; CONTEXT-READY: <path>")
 
 
 class Setup(unittest.TestCase):
