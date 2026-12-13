@@ -7,6 +7,13 @@ work being interrupted.
 
 (Made-up agents in a throwaway herdr; the two passes, 10 minutes apart, run by hand.)
 
+**Where it works.** agent-refresh drives the Claude Code CLI in a terminal pane under herdr or tmux, on Linux: it
+types `/clear` and the line to carry on into that pane. The chat panels of the VS Code extension and the desktop app
+can't be driven, because nothing outside them can submit a prompt there. In VS Code, run `claude` inside tmux in the
+integrated terminal (`tmux`, then `claude`): the pass finds the session from its own `TMUX` variable, whatever tmux
+socket it uses, and under tmux it needs [agent-upgrade](https://github.com/Benjmhart/agent-upgrade)'s plugin hooks
+to know when the session is idle.
+
 Every 10 minutes a pass looks at each Claude Code session running in a herdr (or tmux) pane. One with less context left
 than the threshold (60% by default) is asked, once it is idle with an empty input box:
 
