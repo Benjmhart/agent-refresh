@@ -1,6 +1,7 @@
 """Stdlib tests: context computation, the state machine, prompt texts, the CONTEXT-READY reply. python3 test_agent_refresh.py
 Needs agent-upgrade (AGENT_UPGRADE_PATH, ~/.local/share/agent-upgrade or a sibling checkout): CI checks it out."""
-import json, os, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, io, json, os, shutil, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 
 os.environ["AGENT_REFRESH_THRESHOLD"] = "60"
 os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
@@ -126,6 +127,70 @@ class Loops(unittest.TestCase):
         self.assertFalse(r.scheduled("/loop check CI"))
         self.assertFalse(r.scheduled("/loop /babysit-prs"))
         self.assertFalse(r.scheduled("/loop"))
+
+
+class Clear(unittest.TestCase):
+    """clear() and once() against a pretend pane whose key presses can be lost."""
+
+    def pane(self, box="", lost=0, menu=True):
+        P = {"box": box, "menu": False, "lost": lost, "sid": "old", "keys": [], "typed": 0}
+
+        def send(pane, text):
+            P.update(box=P["box"] + text, menu=menu, typed=P["typed"] + 1)
+
+        def key(pane, k):
+            P["keys"].append(k)
+            if len(P["keys"]) > 1 and P["lost"]:   # the accept works, the submits after it are lost (what was seen)
+                P["lost"] -= 1
+            elif P["menu"]:
+                P.update(menu=False, box="/clear [name]")
+            elif P["box"]:
+                P.update(box="", sid="new")
+        fakes = {"send_text": send, "key": key, "box": lambda p: [P["box"]] if P["box"] else [], "screen": lambda p: "",
+                 "menu_sel": lambda t: "/clear" if P["menu"] else "", "sess": lambda pid, k: P["sid"],
+                 "untypable": lambda p: f"draft in box: {P['box']}" if P["box"] else "", "status": lambda p: "idle"}
+        for k, v in fakes.items():
+            m = mock.patch.object(r.au, k, v); m.start(); self.addCleanup(m.stop)
+        m = mock.patch.object(r.time, "sleep", lambda n: None); m.start(); self.addCleanup(m.stop)
+        return P
+
+    def test_plain(self):
+        P = self.pane()
+        self.assertEqual((r.clear("p", "1", "old")[0], len(P["keys"])), (True, 2))
+        P = self.pane(menu=False)
+        self.assertEqual((r.clear("p", "1", "old")[0], len(P["keys"])), (True, 1))
+
+    def test_lost_submit_is_pressed_again(self):
+        self.pane(lost=3)
+        self.assertTrue(r.clear("p", "1", "old")[0])
+        P = self.pane(lost=99)
+        self.assertFalse(r.clear("p", "1", "old")[0])
+        self.assertLessEqual(len(P["keys"]), 5)
+
+    def test_leftover_is_submitted_not_typed_again(self):
+        P = self.pane(box="/clear [name]")
+        self.assertEqual((r.clear("p", "1", "old")[0], P["typed"]), (True, 0))
+
+    def test_a_draft_is_left(self):
+        for box in ("/clear and more", "my draft"):
+            P = self.pane(box=box)
+            self.assertEqual((r.clear("p", "1", "old")[0], P["keys"], P["typed"]), (False, [], 0))
+
+    def test_once_submits_its_own_leftover(self):
+        for box, stage in (("/clear [name]", "refreshed"), ("my draft", "skip")):
+            self.pane(box=box)
+            t = os.path.join(tempfile.mkdtemp(), "t.jsonl")
+            open(t, "w").write(msg("user", r.TAG + " save") + "\n" + msg("assistant", "CONTEXT-READY: /etc/hostname") + "\n")
+            os.makedirs(r.STATE, exist_ok=True)
+            r.save("old", {"stage": "asked", "at": 0, "idle": 0, "n": 0})
+            out = io.StringIO()
+            with mock.patch.object(r, "sessions", lambda: [("p", "1", "old")]), mock.patch.object(r, "prepare", lambda: None), \
+                    mock.patch.object(r.au, "transcript", lambda s: t), mock.patch.object(r.au, "say", lambda p, x: (True, "")), \
+                    mock.patch.object(r, "loop_line", lambda p, s: ""), mock.patch.object(r, "handoff_exists", lambda p, x: True), \
+                    mock.patch.object(r.au, "relaunch", lambda: None), contextlib.redirect_stdout(out):
+                r.once(False)
+            self.assertIn(stage + " p", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

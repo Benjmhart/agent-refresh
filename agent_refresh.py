@@ -148,25 +148,31 @@ def sessions():
     return out
 
 
+def own_clear(pane):
+    """The box holds only the /clear an earlier pass typed (with its greyed "[name]" hint or not): not a draft."""
+    return bool(re.fullmatch(r"/clear(\s+\[\w+\])?", " ".join(au.box(pane))))
+
+
 def clear(pane, pid, sid):
-    """Type /clear and confirm it took: the session gets a new id. (ok, why not)."""
-    why = au.untypable(pane)
-    if why:
-        return False, why
-    au.send_text(pane, "/clear")
-    time.sleep(1)
-    sel = au.menu_sel(au.screen(pane))
-    if sel and sel != "/clear":
-        au.key(pane, "c-c")
-        return False, f"menu highlighted {sel}, not /clear"
-    if sel:
-        au.key(pane, au.U["accept"])
+    """Type /clear and confirm it took: the session gets a new id. (ok, why not). A key press can be lost (a loaded
+    machine, 2026-12-25: five /clear sat unsent for hours, each then a "draft" to every pass), so while the box still
+    holds only /clear it is pressed again."""
+    if not own_clear(pane):   # else an earlier pass left it there: submit that one
+        why = au.untypable(pane)
+        if why:
+            return False, why
+        au.send_text(pane, "/clear")
         time.sleep(1)
-    au.key(pane, au.U["submit"])
-    for _ in range(15):
-        time.sleep(1)
+    for i in range(16):
         if au.sess(pid, "sessionId") not in ("", sid):
             return True, ""
+        if i in (0, 1, 4, 7, 10) and own_clear(pane):   # 0: accept the menu's entry, 1: submit; then what is left
+            sel = au.menu_sel(au.screen(pane))
+            if sel and sel != "/clear":
+                au.key(pane, "c-c")
+                return False, f"menu highlighted {sel}, not /clear"
+            au.key(pane, au.U["accept"] if sel else au.U["submit"])
+        time.sleep(1)
     return False, "typed /clear but the session id did not change; look at the pane"
 
 
@@ -280,6 +286,8 @@ def once(dry):
             if path and not handoff_exists(pid, path):
                 print(f"note {pane}: CONTEXT-READY names {path}, which does not exist; not cleared")
                 path = ""
+        if path and idle and why and own_clear(pane):
+            why = ""   # an earlier pass's /clear, typed and never sent: clear() submits it
         act, new = step(st, left, idle, not why, path, now)
         lt = "?" if left is None else f"{left:.0f}%"
         if dry:
