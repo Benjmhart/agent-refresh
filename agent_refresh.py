@@ -156,24 +156,29 @@ def own_clear(pane):
 def clear(pane, pid, sid):
     """Type /clear and confirm it took: the session gets a new id. (ok, why not). A key press can be lost (a loaded
     machine, 2026-12-25: five /clear sat unsent for hours, each then a "draft" to every pass), so while the box still
-    holds only /clear it is pressed again."""
+    holds only /clear it is pressed again. Looked at every second: the text can be drawn late too, and looks only at
+    set times missed it (likely 2026-12-27: left there until the next pass). A failure says what was seen."""
     if not own_clear(pane):   # else an earlier pass left it there: submit that one
         why = au.untypable(pane)
         if why:
             return False, why
         au.send_text(pane, "/clear")
         time.sleep(1)
-    for i in range(16):
+    last, presses = -9, 0
+    for i in range(25):
         if au.sess(pid, "sessionId") not in ("", sid):
             return True, ""
-        if i in (0, 1, 4, 7, 10) and own_clear(pane):   # 0: accept the menu's entry, 1: submit; then what is left
+        # the 1st press accepts the menu's entry, the 2nd submits; then every 3 s, for what is left
+        if i - last >= (1 if presses < 2 else 3) and own_clear(pane):
             sel = au.menu_sel(au.screen(pane))
             if sel and sel != "/clear":
                 au.key(pane, "c-c")
                 return False, f"menu highlighted {sel}, not /clear"
             au.key(pane, au.U["accept"] if sel else au.U["submit"])
+            last, presses = i, presses + 1
         time.sleep(1)
-    return False, "typed /clear but the session id did not change; look at the pane"
+    return False, (f"typed /clear but the session id did not change ({presses} presses; box {' '.join(au.box(pane))[:40]!r}, "
+                   f"menu {au.menu_sel(au.screen(pane)) or 'closed'}, {au.status(pane) or 'unknown state'}); look at the pane")
 
 
 def loop_line(pid, sid):

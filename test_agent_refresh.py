@@ -165,7 +165,17 @@ class Clear(unittest.TestCase):
         self.assertTrue(r.clear("p", "1", "old")[0])
         P = self.pane(lost=99)
         self.assertFalse(r.clear("p", "1", "old")[0])
-        self.assertLessEqual(len(P["keys"]), 5)
+        self.assertLessEqual(len(P["keys"]), 9)
+
+    def test_text_drawn_late_is_submitted_still(self):
+        P, sec = self.pane(), [0]
+        with mock.patch.object(r.time, "sleep", lambda n: sec.__setitem__(0, sec[0] + n)), \
+                mock.patch.object(r.au, "box", lambda p: [P["box"]] if P["box"] and sec[0] >= 13 else []):
+            self.assertEqual((r.clear("p", "1", "old")[0], len(P["keys"])), (True, 2))
+
+    def test_a_failure_says_what_it_saw(self):
+        self.pane(lost=99)
+        self.assertRegex(r.clear("p", "1", "old")[1], r"9 presses; box '/clear \[name\]', menu closed, idle")
 
     def test_leftover_is_submitted_not_typed_again(self):
         P = self.pane(box="/clear [name]")
