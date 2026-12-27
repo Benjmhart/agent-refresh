@@ -70,30 +70,37 @@ def left_from_lines(lines, window):
         except (ValueError, KeyError, TypeError):
             continue
         if not d.get("isSidechain") and isinstance(u, dict):
-            used = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            used = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+                       ) or used   # an API error's message says 0: not an empty context
     return None if used is None else max(0.0, 100.0 * (1 - used / window))
 
 
 def ready_path(lines):
-    """The <path> of the last CONTEXT-READY: line the agent wrote after the last agent-refresh ask, or ""."""
-    path = ""
+    """The <path> of the last CONTEXT-READY: line the agent wrote after the last agent-refresh ask, or ""; and whether a
+    person or another agent wrote to it after that line (the handoff may not know of it): (path, late)."""
+    path, late = "", False
     for ln in lines:
         try:
-            m = json.loads(ln).get("message") or {}
+            d = json.loads(ln)
+            m = d.get("message") or {}
         except (ValueError, AttributeError):
             continue
         c = m.get("content") if isinstance(m, dict) else None
         c = [{"type": "text", "text": c}] if isinstance(c, str) else c if isinstance(c, list) else []
         texts = [b.get("text") or "" for b in c if isinstance(b, dict) and b.get("type") == "text"]
         if m.get("role") == "user" and any(t.startswith(TAG) for t in texts):
-            path = ""
+            path, late = "", False
+        elif m.get("role") == "user" and path and texts and isinstance(d.get("origin"), dict) \
+                and d["origin"].get("kind") in ("human", "peer"):   # not a loop's prompt or a task notification
+            late = True
         elif m.get("role") == "assistant":
             for t in texts:
                 r = re.findall(r"^\W*CONTEXT-READY:\s*(.+?)\s*$", t, re.M)
                 if r:
+                    late = False
                     path = r[-1].strip("`*\"' ")
                     path = re.split(r"\s+[(—–-]", path)[0].strip("`*\"' ")  # drop a trailing note
-    return path
+    return path, late
 
 
 def load(sid):
@@ -189,9 +196,10 @@ def loop_line(pid, sid):
 
 
 def scheduled(loop):
-    """A /loop with an interval ("/loop 30m ...") is a session cron job, which /clear keeps: typing it again would run
+    """A /loop with an interval ("/loop 30m ...", or "/loop ... every 20 minutes" at its end) is a session cron job, which /clear keeps: typing it again would run
     it twice (CronList showed 2 jobs). A self-paced one (no interval) is retyped."""
-    return bool(re.fullmatch(r"\d+[smhd]", (loop.split() + ["", ""])[1]))
+    return bool(re.match(r"/loop\s+\d+[smhd](\s|$)", loop) or re.search(
+        r"\severy\s+\d+\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)\s*$", loop, re.I))
 
 
 def refresh(pane, pid, sid, path):
@@ -199,6 +207,7 @@ def refresh(pane, pid, sid, path):
     ok, why = clear(pane, pid, sid)
     if not ok:
         return False, why
+    save(sid, dict(load(sid), stage="done"))   # resumed later (claude --resume), it is not cleared again
     new = au.sess(pid, "sessionId")
     note = f"its loop keeps running: {loop}" if loop and scheduled(loop) else f"its loop comes back: {loop}" if loop else ""
     if loop and not scheduled(loop):   # agent-upgrade's relaunch() types it once the agent is idle again
@@ -216,6 +225,11 @@ def handoff_exists(pid, path):
     return os.path.exists(os.path.join(au.cwd(pid), os.path.expanduser(path)))
 
 
+def unit_env(k, v):
+    """An Environment= line: systemd expands % and \\ even inside quotes (AGENT_REFRESH_ASK's "{left}%")."""
+    return f"Environment={k}=" + shlex.quote(v.replace("\\", "\\\\").replace("%", "%%").replace("\n", "\\n")) + "\n"
+
+
 def setup_systemd(write=True):
     """The user timer and service, {path: content}; written unless write=False (to compare first and rerun setup only on a change)."""
     d = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "systemd/user")
@@ -223,7 +237,7 @@ def setup_systemd(write=True):
                                       "AGENT_REFRESH_ASK", "AGENT_UPGRADE_PATH", "HERDR_SOCKET_PATH") if os.environ.get(k)}
     files = {
         os.path.join(d, "agent-refresh.service"): "[Unit]\nDescription=agent-refresh: clear and resume agents low on context\n\n"
-        "[Service]\nType=oneshot\n" + "".join(f"Environment={k}={shlex.quote(v)}\n" for k, v in env.items())
+        "[Service]\nType=oneshot\n" + "".join(unit_env(k, v) for k, v in env.items())
         + f"ExecStart={sys.executable} {os.path.abspath(__file__)} once\n",
         os.path.join(d, "agent-refresh.timer"): "[Unit]\nDescription=agent-refresh every 10 minutes\n\n[Timer]\nOnBootSec=3min\n"
         "OnCalendar=*:5/10\n\n[Install]\nWantedBy=timers.target\n",   # :05, :15..: between agent-upgrade's passes
@@ -287,7 +301,9 @@ def once(dry):
         path = ""
         if st.get("stage") == "asked" and t:
             with open(t, encoding="utf-8", errors="replace") as fh:
-                path = ready_path(fh)
+                path, late = ready_path(fh)
+            if late and not own_clear(pane):   # written to since its CONTEXT-READY: the ask starts over
+                st, path = {"n": st.get("n", 0)}, ""
             if path and not handoff_exists(pid, path):
                 print(f"note {pane}: CONTEXT-READY names {path}, which does not exist; not cleared")
                 path = ""

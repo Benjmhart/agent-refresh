@@ -25,8 +25,9 @@ it must still ask for the `CONTEXT-READY: <path>` reply.
 
 A later pass that finds that reply, the agent idle again, types `/clear` (and checks the session got a new id), then
 submits "Continue from your handoff: <path>. Read it first, then carry on with the next step." An interval `/loop`
-(`/loop 30m ...`) keeps running: it is a session cron job, which `/clear` keeps. A self-paced `/loop` (no interval)
-is typed again once the agent is idle.
+(`/loop 30m ...`, `/loop ... every 20m`) keeps running: it is a session cron job, which `/clear` keeps. A self-paced `/loop` (no interval)
+is typed again once the agent is idle. If you or another agent wrote to it after its `CONTEXT-READY`, the handoff may
+not cover that: it is asked for a new one instead. A cleared session you resume later is not cleared again.
 
 It never interrupts a turn, kills anything, or types over a draft; a session showing a question, Claude's agent view,
 or being wound down by agent-upgrade is left until next pass. One that does not answer within 3 idle passes is left

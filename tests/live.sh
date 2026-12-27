@@ -38,7 +38,7 @@ on_screen() { herdr pane read "$1" | grep -qF -- "$2"; }
 idle() { [[ $(ar "a.status('$P')") =~ ^(idle|done)$ ]]; }
 sid() { ar "a.sess(a.claude_pid('$P'), 'sessionId')"; }
 said() { grep -qF -- "$1" "$(ar "a.transcript('$(sid)')")" 2>/dev/null; }
-ready() { [[ -n $(ar "r.ready_path(open(a.transcript('$(sid)')))") ]]; }
+ready() { [[ -n $(ar "r.ready_path(open(a.transcript('$(sid)')))[0]") ]]; }
 working() { [[ $(ar "a.status('$P')") == working ]]; }
 replied() { ar "any('$1' in (b.get('text') or '').lower() for l in open(a.transcript('$(sid)')) for m in [__import__('json').loads(l).get('message') or {}] if isinstance(m, dict) and m.get('role') == 'assistant' and isinstance(m.get('content'), list) for b in m['content'] if isinstance(b, dict))" | grep -q True; }
 

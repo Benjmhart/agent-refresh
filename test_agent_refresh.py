@@ -22,6 +22,10 @@ class Context(unittest.TestCase):
         lines = [usage(50000), usage(120000), usage(190000, side=True)]
         self.assertAlmostEqual(r.left_from_lines(lines, 200000), 40.0)
 
+    def test_an_api_errors_zero_usage_is_ignored(self):
+        zero = json.dumps({"message": {"role": "assistant", "model": "<synthetic>", "usage": {"input_tokens": 0}}})
+        self.assertAlmostEqual(r.left_from_lines([usage(120000), zero], 200000), 40.0)
+
     def test_none_without_usage(self):
         self.assertIsNone(r.left_from_lines([msg("user", "hi")], 200000))
 
@@ -35,17 +39,28 @@ class Context(unittest.TestCase):
 class Ready(unittest.TestCase):
     ask = r.ASK.replace("{left}", "55")
 
+    def path(self, lines):
+        return r.ready_path(lines)[0]
+
     def test_after_the_ask(self):
-        self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant", "Done.\nCONTEXT-READY: `HANDOFF.md`")]),
+        self.assertEqual(self.path([msg("user", self.ask), msg("assistant", "Done.\nCONTEXT-READY: `HANDOFF.md`")]),
                          "HANDOFF.md")
 
     def test_an_answer_before_a_new_ask_does_not_count(self):
-        self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant", "CONTEXT-READY: a.md"),
+        self.assertEqual(self.path([msg("user", self.ask), msg("assistant", "CONTEXT-READY: a.md"),
                                        msg("user", self.ask)]), "")
 
+    def test_written_to_after_its_answer(self):
+        done = [msg("user", self.ask, origin={"kind": "human"}), msg("assistant", "CONTEXT-READY: a.md")]
+        for kind, want in (("human", True), ("peer", True), ("task-notification", False)):
+            self.assertEqual(r.ready_path(done + [msg("user", "also do X", origin={"kind": kind})]), ("a.md", want))
+        self.assertEqual(r.ready_path(done + [msg("user", "a loop's prompt", isMeta=True)]), ("a.md", False))
+        self.assertEqual(r.ready_path(done + [msg("user", "X", origin={"kind": "human"}),
+                                              msg("assistant", "CONTEXT-READY: b.md")]), ("b.md", False))
+
     def test_not_mid_line(self):
-        self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant", "I will say CONTEXT-READY: x later")]), "")
-        self.assertEqual(r.ready_path([msg("user", self.ask), msg("assistant",
+        self.assertEqual(self.path([msg("user", self.ask), msg("assistant", "I will say CONTEXT-READY: x later")]), "")
+        self.assertEqual(self.path([msg("user", self.ask), msg("assistant",
             "CONTEXT-READY: /p/HANDOFF.md (on branch docs/handoff, PR #65)")]), "/p/HANDOFF.md")
 
 
@@ -120,10 +135,18 @@ class Setup(unittest.TestCase):
         self.assertIn(" once\n", f[os.path.join(d, "systemd/user/agent-refresh.service")])
 
 
+    def test_environment_survives_systemd(self):
+        self.assertEqual(r.unit_env("A", "at {left}% left"), "Environment=A='at {left}%% left'\n")
+        self.assertEqual(r.unit_env("A", "a\\b\nc"), "Environment=A='a\\\\b\\nc'\n")
+
+
 class Loops(unittest.TestCase):
     def test_interval_loop_is_kept_by_clear(self):
         self.assertTrue(r.scheduled("/loop 30m check CI"))
         self.assertTrue(r.scheduled("/loop 5m /babysit-prs"))
+        self.assertTrue(r.scheduled("/loop check CI every 20m"))
+        self.assertTrue(r.scheduled("/loop check CI every 5 minutes"))
+        self.assertFalse(r.scheduled("/loop check every PR"))
         self.assertFalse(r.scheduled("/loop check CI"))
         self.assertFalse(r.scheduled("/loop /babysit-prs"))
         self.assertFalse(r.scheduled("/loop"))
@@ -187,19 +210,23 @@ class Clear(unittest.TestCase):
             self.assertEqual((r.clear("p", "1", "old")[0], P["keys"], P["typed"]), (False, [], 0))
 
     def test_once_submits_its_own_leftover(self):
-        for box, stage in (("/clear [name]", "refreshed"), ("my draft", "skip")):
+        late = msg("user", "also do X", origin={"kind": "human"}) + "\n"
+        for box, more, out_, stage in (("/clear [name]", "", "refreshed", "done"), ("/clear [name]", late, "refreshed", "done"), ("my draft", "", "skip", "asked"),
+                                       ("", late, "asked", "asked")):
             self.pane(box=box)
             t = os.path.join(tempfile.mkdtemp(), "t.jsonl")
-            open(t, "w").write(msg("user", r.TAG + " save") + "\n" + msg("assistant", "CONTEXT-READY: /etc/hostname") + "\n")
+            open(t, "w").write(msg("user", r.TAG + " save") + "\n" + msg("assistant", "CONTEXT-READY: /etc/hostname") + "\n" + more)
             os.makedirs(r.STATE, exist_ok=True)
             r.save("old", {"stage": "asked", "at": 0, "idle": 0, "n": 0})
             out = io.StringIO()
             with mock.patch.object(r, "sessions", lambda: [("p", "1", "old")]), mock.patch.object(r, "prepare", lambda: None), \
                     mock.patch.object(r.au, "transcript", lambda s: t), mock.patch.object(r.au, "say", lambda p, x: (True, "")), \
                     mock.patch.object(r, "loop_line", lambda p, s: ""), mock.patch.object(r, "handoff_exists", lambda p, x: True), \
+                    mock.patch.object(r, "context_left", lambda s: 40.0), \
                     mock.patch.object(r.au, "relaunch", lambda: None), contextlib.redirect_stdout(out):
                 r.once(False)
-            self.assertIn(stage + " p", out.getvalue())
+            self.assertIn(out_ + " p", out.getvalue())
+            self.assertEqual(r.load("old")["stage"], stage)   # done: a resumed session is not cleared again
 
 
 if __name__ == "__main__":
